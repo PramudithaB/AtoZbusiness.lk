@@ -224,7 +224,7 @@
                         <div class="p-4 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-3">
                             <div class="flex items-center gap-3 flex-1">
                                 <span class="w-8 h-8 rounded-lg bg-navy-950 text-white font-mono font-bold text-xs flex items-center justify-center flex-shrink-0">
-                                    ${topic.num || (tIdx + 1)}
+                                    ${currentGrade === 'g13' ? (topic.num >= 12 ? topic.num : 12 + tIdx) : (topic.num || (tIdx + 1))}
                                 </span>
                                 <input type="text" 
                                        value="${escapeHtml(topic.title || '')}" 
