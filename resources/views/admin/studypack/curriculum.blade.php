@@ -268,7 +268,8 @@
         }
 
         function addNewTopic() {
-            const nextNum = (CURRICULUM[currentGrade].length || 0) + 1;
+            const startNum = currentGrade === 'g13' ? 12 : 1;
+            const nextNum = startNum + (CURRICULUM[currentGrade].length || 0);
             CURRICULUM[currentGrade].push({
                 num: nextNum,
                 title: 'නව ප්‍රධාන මාතෘකාව ' + nextNum,
