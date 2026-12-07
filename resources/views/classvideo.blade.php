@@ -58,8 +58,8 @@
         }
         #classVideoWrap:fullscreen iframe,
         #classVideoWrap:-webkit-full-screen iframe {
-            top: -62px !important;
-            height: calc(100% + 62px) !important;
+            top: -76px !important;
+            height: calc(100% + 76px) !important;
         }
     </style>
 </head>
@@ -126,7 +126,7 @@
                     <div id="classVideoWrap" class="relative w-full rounded-2xl overflow-hidden bg-black shadow-2xl border border-navy-900/10 mb-6 select-none" style="padding-bottom: 56.25%;" oncontextmenu="return false;">
                         <iframe src="{{ $ytEmbedUrl }}" 
                                 class="absolute left-0 w-full border-0" 
-                                style="top: -62px; height: calc(100% + 62px);"
+                                style="top: -76px; height: calc(100% + 76px);"
                                 title="{{ $lesson->name }}" 
                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
                                 sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"

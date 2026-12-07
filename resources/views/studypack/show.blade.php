@@ -346,16 +346,75 @@
   /* Shift iframe up so YouTube title, channel avatar, and "Copy link" / "Share" icon are completely cropped out */
   .video-frame-wrap iframe{
     position:absolute;
-    top:-62px;
+    top:-76px;
     left:0;
     width:100%;
-    height:calc(100% + 62px);
+    height:calc(100% + 76px);
     border:none;
+  }
+  /* Transparent shield over entire video: blocks right-click "Copy video URL" & all YouTube overlays, toggles play/pause on click */
+  .yt-body-shield{
+    position:absolute;
+    inset:0;
+    z-index:10;
+    background:transparent;
+    cursor:pointer;
+  }
+  /* Custom LMS Video Controls Bar */
+  .lms-controls{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding:10px 14px;
+    background:#0d1829;
+    border-top:1px solid rgba(255,255,255,0.08);
+    color:#fff;
+    user-select:none;
+  }
+  .lms-ctrl-btn{
+    background:rgba(255,255,255,0.08);
+    border:none;
+    color:#fff;
+    height:32px;
+    min-width:32px;
+    padding:0 8px;
+    border-radius:7px;
+    cursor:pointer;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12px;
+    font-weight:600;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:4px;
+    transition:background .15s;
+    flex-shrink:0;
+  }
+  .lms-ctrl-btn:hover{ background:rgba(255,255,255,0.18); }
+  .lms-seek-wrap{
+    flex:1;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    min-width:0;
+  }
+  .lms-seek{
+    flex:1;
+    accent-color:var(--gold);
+    cursor:pointer;
+    height:5px;
+  }
+  .lms-time{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11.5px;
+    color:#cbd5e1;
+    white-space:nowrap;
+    flex-shrink:0;
   }
   @media (max-width:640px){
     .video-frame-wrap iframe{
-      top:-50px;
-      height:calc(100% + 50px);
+      top:-66px;
+      height:calc(100% + 66px);
     }
   }
 
@@ -380,8 +439,8 @@
   }
   .modal-card:fullscreen .video-frame-wrap iframe,
   .modal-card:-webkit-full-screen .video-frame-wrap iframe{
-    top:-62px;
-    height:calc(100% + 62px);
+    top:-76px;
+    height:calc(100% + 76px);
   }
 
   @media (max-width:560px){
@@ -460,13 +519,19 @@
       </div>
     </div>
     <div class="video-frame-wrap" oncontextmenu="return false;">
-      <iframe id="modalIframe" 
-              src="" 
-              title="Study Pack Video Player" 
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
-              sandbox="allow-scripts allow-same-origin allow-presentation allow-forms"
-              allowfullscreen>
-      </iframe>
+      <div class="yt-body-shield" onclick="togglePlayPause()" oncontextmenu="return false;"></div>
+      <div id="ytPlayerMount"></div>
+    </div>
+    <div class="lms-controls" oncontextmenu="return false;">
+      <button type="button" id="lmsPlayBtn" class="lms-ctrl-btn" onclick="togglePlayPause()" title="Play / Pause">⏸</button>
+      <button type="button" class="lms-ctrl-btn" onclick="seekRelative(-10)" title="Back 10s">-10s</button>
+      <button type="button" class="lms-ctrl-btn" onclick="seekRelative(10)" title="Forward 10s">+10s</button>
+      <div class="lms-seek-wrap">
+        <input type="range" id="lmsSeekBar" class="lms-seek" min="0" max="100" value="0" step="0.1" oninput="onSeekInput(this.value)" onchange="onSeekCommit(this.value)">
+        <span id="lmsTimeText" class="lms-time">0:00 / 0:00</span>
+      </div>
+      <button type="button" id="lmsSpeedBtn" class="lms-ctrl-btn" onclick="cyclePlaybackSpeed()" title="Playback Speed">1x</button>
+      <button type="button" id="lmsMuteBtn" class="lms-ctrl-btn" onclick="toggleMute()" title="Mute / Unmute">🔊</button>
     </div>
   </div>
 </div>
@@ -514,24 +579,59 @@ function highlight(text, q){
   return esc.slice(0,idx) + '<mark>' + esc.slice(idx, idx+escQ.length) + '</mark>' + esc.slice(idx+escQ.length);
 }
 
-// Convert normal YouTube URL (watch?v=, youtu.be/, shorts/, embed/) to embeddable URL with anti-redirect parameters and hidden YouTube header
-function getYouTubeEmbedUrl(url) {
+// Load YouTube IFrame API
+(function(){
+  const tag = document.createElement('script');
+  tag.src = "https://www.youtube.com/iframe_api";
+  document.head.appendChild(tag);
+})();
+
+let ytPlayer = null;
+let ytProgressTimer = null;
+let isSeeking = false;
+let isVideoPlaying = true;
+const speeds = [1, 1.25, 1.5, 2];
+let speedIdx = 0;
+
+function extractYouTubeId(url) {
   if (!url) return '';
   url = url.trim();
-  let videoId = '';
   const regExp = /(?:youtube(?:-nocookie)?\.com\/(?:[^\/\n\s]+\/\S+\/|(?:v|e(?:mbed)?)\/|\S*?[?&]v=|(?:shorts\/))|youtu\.be\/)([a-zA-Z0-9_-]{11})/i;
   const match = url.match(regExp);
-  if (match && match[1]) {
-    videoId = match[1];
-  } else if (/^[a-zA-Z0-9_-]{11}$/.test(url)) {
-    videoId = url;
-  }
+  if (match && match[1]) return match[1];
+  if (/^[a-zA-Z0-9_-]{11}$/.test(url)) return url;
+  return '';
+}
 
-  if (videoId) {
-    const origin = encodeURIComponent(window.location.origin);
-    return `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1&playsinline=1&controls=1&fs=0&enablejsapi=1&origin=${origin}`;
+function formatTime(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m + ':' + String(s).padStart(2, '0');
+}
+
+function startProgressLoop() {
+  stopProgressLoop();
+  ytProgressTimer = setInterval(() => {
+    if (!ytPlayer || typeof ytPlayer.getCurrentTime !== 'function' || isSeeking) return;
+    const cur = ytPlayer.getCurrentTime() || 0;
+    const dur = ytPlayer.getDuration() || 0;
+    const seekBar = document.getElementById('lmsSeekBar');
+    const timeText = document.getElementById('lmsTimeText');
+    if (seekBar && dur > 0) {
+      seekBar.value = (cur / dur) * 100;
+    }
+    if (timeText) {
+      timeText.textContent = formatTime(cur) + ' / ' + formatTime(dur);
+    }
+  }, 400);
+}
+
+function stopProgressLoop() {
+  if (ytProgressTimer) {
+    clearInterval(ytProgressTimer);
+    ytProgressTimer = null;
   }
-  return url;
 }
 
 function toggleModalFullscreen() {
@@ -552,30 +652,152 @@ function openVideoModal(e, url, num, desc) {
     e.stopPropagation();
   }
   const modal = document.getElementById('videoModal');
-  const iframe = document.getElementById('modalIframe');
   const title = document.getElementById('modalTitle');
   const numEl = document.getElementById('modalNum');
+  const playBtn = document.getElementById('lmsPlayBtn');
+  const seekBar = document.getElementById('lmsSeekBar');
+  const timeText = document.getElementById('lmsTimeText');
 
-  if (!modal || !iframe) return;
+  if (!modal) return;
 
   numEl.textContent = num;
   title.textContent = desc;
-  iframe.src = getYouTubeEmbedUrl(url);
+  if (seekBar) seekBar.value = 0;
+  if (timeText) timeText.textContent = '0:00 / 0:00';
+  if (playBtn) playBtn.textContent = '⏸';
+  isVideoPlaying = true;
+  speedIdx = 0;
+  const speedBtn = document.getElementById('lmsSpeedBtn');
+  if (speedBtn) speedBtn.textContent = '1x';
+
+  const videoId = extractYouTubeId(url);
+  if (ytPlayer && typeof ytPlayer.destroy === 'function') {
+    ytPlayer.destroy();
+    ytPlayer = null;
+  }
+
+  const wrap = document.querySelector('.video-frame-wrap');
+  let mount = document.getElementById('ytPlayerMount');
+  if (!mount && wrap) {
+    mount = document.createElement('div');
+    mount.id = 'ytPlayerMount';
+    wrap.appendChild(mount);
+  }
+
+  if (window.YT && window.YT.Player && videoId) {
+    ytPlayer = new YT.Player('ytPlayerMount', {
+      videoId: videoId,
+      host: 'https://www.youtube-nocookie.com',
+      playerVars: {
+        autoplay: 1,
+        controls: 0,
+        rel: 0,
+        modestbranding: 1,
+        playsinline: 1,
+        fs: 0,
+        disablekb: 1,
+        iv_load_policy: 3,
+        origin: window.location.origin
+      },
+      events: {
+        onReady: (ev) => {
+          ev.target.playVideo();
+          startProgressLoop();
+        },
+        onStateChange: (ev) => {
+          const btn = document.getElementById('lmsPlayBtn');
+          if (ev.data === YT.PlayerState.PLAYING) {
+            isVideoPlaying = true;
+            if (btn) btn.textContent = '⏸';
+          } else if (ev.data === YT.PlayerState.PAUSED || ev.data === YT.PlayerState.ENDED) {
+            isVideoPlaying = false;
+            if (btn) btn.textContent = '▶';
+          }
+        }
+      }
+    });
+  }
 
   modal.classList.add('active');
   document.body.style.overflow = 'hidden';
 }
 
+function togglePlayPause() {
+  if (!ytPlayer || typeof ytPlayer.getPlayerState !== 'function') return;
+  if (ytPlayer.getPlayerState() === YT.PlayerState.PLAYING) {
+    ytPlayer.pauseVideo();
+  } else {
+    ytPlayer.playVideo();
+  }
+}
+
+function seekRelative(delta) {
+  if (!ytPlayer || typeof ytPlayer.getCurrentTime !== 'function') return;
+  const cur = ytPlayer.getCurrentTime() || 0;
+  const dur = ytPlayer.getDuration() || 0;
+  const target = Math.min(Math.max(0, cur + delta), dur);
+  ytPlayer.seekTo(target, true);
+}
+
+function onSeekInput(pct) {
+  isSeeking = true;
+  if (!ytPlayer || typeof ytPlayer.getDuration !== 'function') return;
+  const dur = ytPlayer.getDuration() || 0;
+  const timeText = document.getElementById('lmsTimeText');
+  if (timeText && dur > 0) {
+    timeText.textContent = formatTime((pct / 100) * dur) + ' / ' + formatTime(dur);
+  }
+}
+
+function onSeekCommit(pct) {
+  if (ytPlayer && typeof ytPlayer.getDuration === 'function') {
+    const dur = ytPlayer.getDuration() || 0;
+    if (dur > 0) ytPlayer.seekTo((pct / 100) * dur, true);
+  }
+  isSeeking = false;
+}
+
+function cyclePlaybackSpeed() {
+  if (!ytPlayer || typeof ytPlayer.setPlaybackRate !== 'function') return;
+  speedIdx = (speedIdx + 1) % speeds.length;
+  const rate = speeds[speedIdx];
+  ytPlayer.setPlaybackRate(rate);
+  const btn = document.getElementById('lmsSpeedBtn');
+  if (btn) btn.textContent = rate + 'x';
+}
+
+function toggleMute() {
+  if (!ytPlayer || typeof ytPlayer.isMuted !== 'function') return;
+  const btn = document.getElementById('lmsMuteBtn');
+  if (ytPlayer.isMuted()) {
+    ytPlayer.unMute();
+    if (btn) btn.textContent = '🔊';
+  } else {
+    ytPlayer.mute();
+    if (btn) btn.textContent = '🔇';
+  }
+}
+
 function closeVideoModal() {
   const modal = document.getElementById('videoModal');
-  const iframe = document.getElementById('modalIframe');
-  if (!modal || !iframe) return;
+  if (!modal) return;
 
+  stopProgressLoop();
   if (document.fullscreenElement) {
     document.exitFullscreen?.();
   }
 
-  iframe.src = 'about:blank';
+  if (ytPlayer && typeof ytPlayer.destroy === 'function') {
+    ytPlayer.destroy();
+    ytPlayer = null;
+  }
+  const wrap = document.querySelector('.video-frame-wrap');
+  if (wrap && !document.getElementById('ytPlayerMount')) {
+    const mount = document.createElement('div');
+    mount.id = 'ytPlayerMount';
+    wrap.appendChild(mount);
+  }
+
   modal.classList.remove('active');
   document.body.style.overflow = '';
 }
